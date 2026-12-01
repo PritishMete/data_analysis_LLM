@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-Domain = Literal["myntra", "finance", "restaurant", "unknown"]
+Domain = Literal["myntra", "finance", "restaurant", "retail", "unknown"]
 
 
 @dataclass(frozen=True)
@@ -19,6 +19,7 @@ class RouteDecision:
 
 
 _KEYWORDS: dict[str, set[str]] = {
+    "retail": {"retail", "sales", "quantity", "price per unit", "product category"},
     "myntra": {"myntra", "fashion", "brand", "product", "rating", "discount", "mrp", "size"},
     "finance": {"finance", "income", "expense", "spending", "transaction", "amount", "category"},
     "restaurant": {"restaurant", "hotel", "cuisine", "city", "rating", "cost", "dining", "food"},
@@ -26,7 +27,7 @@ _KEYWORDS: dict[str, set[str]] = {
 
 
 def _default_root() -> Path:
-    return Path(os.getenv("LEARNER_ADAPTER_ROOT", Path(__file__).resolve().parents[3] / "models" / "adapters"))
+    return Path(os.getenv("LEARNER_ADAPTER_ROOT", Path(__file__).resolve().parents[2] / "models" / "adapters"))
 
 
 class DomainRouter:
@@ -39,11 +40,13 @@ class DomainRouter:
     def route(self, text: str | None, fields: list[str] | None, intent: str | None = None) -> RouteDecision:
         corpus = " ".join([text or "", intent or "", *(fields or [])]).lower()
         scores = {domain: sum(1 for keyword in words if keyword in corpus) for domain, words in _KEYWORDS.items()}
-        winner = max(scores, key=scores.get)
         total = sum(scores.values())
+        winner = max(scores, key=scores.get) if total else "unknown"
         confidence = min(0.99, scores[winner] / max(2, total)) if total else 0.0
         schema = set(field.lower() for field in (fields or []))
-        if {"brand_name", "rating_count", "marked_price"} <= schema or "myntra" in corpus:
+        if {"product category", "quantity", "price per unit"} <= schema or "retail" in corpus:
+            winner, confidence = "retail", max(confidence, 0.96)
+        elif {"brand_name", "rating_count", "marked_price"} <= schema or "myntra" in corpus:
             winner, confidence = "myntra", max(confidence, 0.96)
         elif {"transaction type", "sub category", "amount"} <= schema or "finance" in corpus:
             winner, confidence = "finance", max(confidence, 0.96)

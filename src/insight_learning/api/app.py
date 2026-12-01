@@ -495,6 +495,30 @@ def get_service() -> InsightLearningService:
 
 def create_app() -> FastAPI:
     app = FastAPI(title="Insight Learning", version="0.1.0")
+    from pathlib import Path
+    from fastapi import Form, HTTPException
+    from fastapi.staticfiles import StaticFiles
+    import pandas as pd
+    from insight_learning.query_lab import query
+
+    root = Path(__file__).resolve().parents[3]
+    app.mount("/ui", StaticFiles(directory=root / "frontend", html=True), name="ui")
+    datasets = {
+        "restaurant": "JayanGupta/Notes/datasets/restaurants.csv",
+        "myntra": "JayanGupta/Notes/datasets/Myntra/myntra-dataset.csv",
+        "finance": "JayanGupta/Personal-Finance-Manager/personal_finance_clean.csv",
+        "retail": "generated/retail_sales_100k_20col_synthetic.csv",
+    }
+
+    @app.post("/learner/query")
+    def execute_query(domain: str = Form(...), text: str = Form(...)):
+        if domain not in datasets or not text.strip():
+            raise HTTPException(422, "Choose a dataset and enter a question.")
+        frame = pd.read_csv(root / "datasets" / datasets[domain])
+        try:
+            return query(domain, text.strip(), frame)
+        except (ValueError, KeyError) as exc:
+            raise HTTPException(422, "Please rephrase the question using the selected dataset.") from exc
 
     from .routes_plan import router as plan_routes
     from .routes_experience import router as experience_routes

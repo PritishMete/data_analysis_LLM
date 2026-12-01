@@ -36,6 +36,15 @@ def filtered(df, condition):
     return df[getattr(series, {"gt":"gt","lt":"lt","gte":"ge","lte":"le"}[op])(value)]
 
 def query(domain, question, df):
+    if domain == "restaurant":
+        count = re.fullmatch(
+            r"(?:how many restaurants (?:are (?:there )?)?in|(?:show (?:me )?(?:the )?)?count of restaurants in)\s+([\w .'-]+?)[?.!]*",
+            question.strip(), re.I,
+        )
+        if count:
+            city = count.group(1).strip().casefold()
+            value = int(df["city"].str.strip().str.casefold().eq(city).sum())
+            return {"result": value, "display": value, "operation": "count"}
     if domain == "myntra":
         question = re.sub(r"\blabels\b", "brands", question, flags=re.I)
     if domain == "finance":
