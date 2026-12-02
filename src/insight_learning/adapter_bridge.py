@@ -5,11 +5,16 @@ using its existing planner. The bridge only returns validated JSON plans.
 """
 from __future__ import annotations
 
+import gc
 import json
 import os
 import re
+import weakref
 from pathlib import Path
 from typing import Any
+
+
+_active_adapter: weakref.ReferenceType["TrainedAdapter"] | None = None
 
 
 class TrainedAdapter:
@@ -17,9 +22,21 @@ class TrainedAdapter:
         self.domain, self.path, self.version = domain, path, version
         self._model = self._tokenizer = None
 
+    def _unload(self) -> None:
+        self._model = self._tokenizer = None
+        gc.collect()
+
+    def _claim_runtime_slot(self) -> None:
+        global _active_adapter
+        active = _active_adapter() if _active_adapter is not None else None
+        if active is not None and active is not self:
+            active._unload()
+        _active_adapter = weakref.ref(self)
+
     def _load(self) -> None:
         if self._model is not None:
             return
+        self._claim_runtime_slot()
         if not (self.path / "adapter_config.json").exists():
             raise FileNotFoundError(f"adapter checkpoint missing: {self.path}")
         import torch
