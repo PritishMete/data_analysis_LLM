@@ -1,5 +1,6 @@
 """Execute the selected domain adapter against the repository dataframe."""
 import json
+import os
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -7,6 +8,7 @@ from threading import Lock
 
 import pandas as pd
 from .adapter_bridge import TrainedAdapter
+from .clarification import plan as cloudflare_plan
 
 FIELDS = {
     "restaurant": "id,name,city,rating,rating_count,cuisine,cost,link",
@@ -31,6 +33,10 @@ def filtered(df, condition):
         value = float(value)
     elif op == "eq":
         return df[series.astype(str).str.casefold() == str(value).casefold()]
+    elif op == "ne":
+        return df[series.astype(str).str.casefold() != str(value).casefold()]
+    elif op == "contains":
+        return df[series.astype(str).str.contains(str(value), case=False, regex=False, na=False)]
     else:
         raise ValueError("Unsupported filter")
     return df[getattr(series, {"gt":"gt","lt":"lt","gte":"ge","lte":"le"}[op])(value)]
@@ -50,9 +56,17 @@ def query(domain, question, df):
     if domain == "finance":
         question = re.sub(r"\bexpnse\b", "expense", question, flags=re.I)
         question = re.sub(r"\bexceeding\b", "above", question, flags=re.I)
-    with _lock:
-        model = adapter(domain)
-        plan = model.plan(question, FIELDS[domain].split(","))
+    fields = FIELDS[domain].split(",")
+    if os.getenv("LEARNER_ADAPTERS_ENABLED", "true").lower() in {"1", "true", "yes", "on"}:
+        with _lock:
+            model = adapter(domain)
+            plan = model.plan(question, fields)
+        model_version = model.version
+    else:
+        plan = cloudflare_plan(question, domain, fields)
+        if plan is None:
+            raise ValueError("The free AI interpreter is temporarily unavailable")
+        model_version = "cloudflare-workers-ai"
     if domain == "restaurant":
         cities = [city for city in df["city"].dropna().unique()
                   if re.search(r"\b" + re.escape(str(city)) + r"\b", question, re.I)]
@@ -94,4 +108,4 @@ def query(domain, question, df):
                 df = df.drop_duplicates(group)
             df = df.head(limit)
     rows = json.loads(df.to_json(orient="records"))
-    return {"result": rows, "display": rows, "operation": op, "model_version": model.version}
+    return {"result": rows, "display": rows, "operation": op, "model_version": model_version}

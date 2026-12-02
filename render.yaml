@@ -2,13 +2,21 @@ services:
   - type: web
     name: insight-learning
     runtime: python
-    buildCommand: pip install -r requirements.txt
+    plan: free
+    region: singapore
+    buildCommand: pip install .
     startCommand: uvicorn insight_learning.api.app:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /v1/health
     envVars:
       - key: INSIGHTFLOW_PRIVACY_MODE
         value: local_only
       - key: LEARNER_ADAPTERS_ENABLED
-        value: "true"
-      - key: LEARNER_ADAPTER_ROOT
-        value: /app/models/adapters
+        value: "false"
+      - key: LEARNER_WORKERS_FREE_ENABLED
+        value: "1"
+      - key: CLOUDFLARE_AI_MODEL
+        value: "@cf/meta/llama-3.1-8b-instruct-fast"
+      - key: CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      - key: CLOUDFLARE_AI_TOKEN
+        sync: false
